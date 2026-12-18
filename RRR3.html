@@ -1,0 +1,1546 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Offline Grocery POS (Local-Only + Export)</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --panel: #ffffff;
+      --dark: #0f172a;
+      --primary: #0284c7;
+      --success: #16a34a;
+      --danger: #dc2626;
+      --warn: #d97706;
+      --border: #cbd5e1;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: 'Segoe UI', Tahoma, sans-serif; background: var(--bg); color: var(--dark); }
+
+    /* Login Overlay */
+    #loginScreen {
+      position: fixed; inset: 0; background: #0f172a;
+      display: flex; align-items: center; justify-content: center; z-index: 200;
+    }
+    .login-card {
+      background: #fff; padding: 28px; border-radius: 12px; width: 340px;
+      text-align: center; box-shadow: 0 20px 40px rgba(0,0,0,0.35);
+    }
+    .login-card h2 { margin: 0 0 6px; color: var(--primary); }
+    .login-card input {
+      width: 100%; padding: 12px; font-size: 20px; text-align: center;
+      letter-spacing: 5px; border: 2px solid var(--border); border-radius: 8px; margin: 14px 0;
+    }
+
+    /* Layout */
+    header {
+      background: var(--dark); color: #fff; padding: 12px 18px;
+      display: flex; flex-wrap: wrap; gap: 10px; justify-content: space-between; align-items: center;
+    }
+    .nav-tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+    .nav-tabs button {
+      background: #1e293b; color: #e2e8f0; border: 1px solid #334155;
+      padding: 8px 14px; border-radius: 6px; cursor: pointer; font-weight: 600;
+    }
+    .nav-tabs button.active { background: var(--primary); border-color: var(--primary); color: #fff; }
+    .badge { background: #334155; padding: 4px 10px; border-radius: 999px; font-size: 12px; }
+
+    main { max-width: 1260px; margin: 18px auto; padding: 0 14px; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .card {
+      background: var(--panel); border-radius: 10px; padding: 16px;
+      box-shadow: 0 2px 8px rgba(15,23,42,0.06); margin-bottom: 14px;
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    input, select {
+      padding: 10px 12px; border: 1.5px solid var(--border); border-radius: 6px; font-size: 15px;
+    }
+    input[type="text"].grow { flex: 1; min-width: 220px; border-color: var(--primary); font-size: 17px; }
+
+    button {
+      border: none; border-radius: 6px; padding: 10px 16px; font-size: 14px;
+      font-weight: 600; cursor: pointer;
+    }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-success { background: var(--success); color: #fff; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-warn { background: var(--warn); color: #fff; }
+    .btn-secondary { background: #e2e8f0; color: var(--dark); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    table { width: 100%; border-collapse: collapse; background: #fff; border-radius: 8px; overflow: hidden; }
+    th, td { padding: 10px 12px; border-bottom: 1px solid #e2e8f0; text-align: left; font-size: 14px; }
+    th { background: #0f172a; color: #fff; }
+    .qty-btn { padding: 3px 9px; background: #e2e8f0; color: var(--dark); }
+
+    .footer-bar {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 12px;
+      margin-top: 14px; padding-top: 12px; border-top: 1px solid #e2e8f0;
+    }
+    .checkout-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .grand-total { font-size: 24px; font-weight: 800; color: var(--success); }
+    .status-msg { font-weight: 700; min-height: 22px; }
+    .err { color: var(--danger); }
+    .ok { color: var(--success); }
+    .muted { color: #64748b; font-size: 13px; }
+    .debt-pill { background: #fee2e2; color: #991b1b; padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: 12px; }
+    .warn-pill { background: #fef3c7; color: #92400e; padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: 12px; }
+    .clear-pill { background: #dcfce7; color: #166534; padding: 2px 8px; border-radius: 999px; font-weight: 700; font-size: 12px; }
+
+    /* KPI Grid */
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 14px; }
+    .kpi-box { background: #f8fafc; border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
+    .kpi-label { font-size: 12px; color: #64748b; text-transform: uppercase; font-weight: 700; }
+    .kpi-val { font-size: 24px; font-weight: 800; margin-top: 4px; color: var(--dark); }
+
+    /* Held Sales */
+    .held-grid { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+    .held-card {
+      background: #fffbeb; border: 1.5px solid #f59e0b; border-radius: 8px;
+      padding: 10px 12px; min-width: 240px; flex: 1 1 240px; max-width: 340px;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .held-card-title { font-weight: 700; color: #92400e; display: flex; justify-content: space-between; }
+    .held-card-meta { font-size: 12px; color: #78350f; }
+    .held-card-actions { display: flex; gap: 6px; margin-top: 4px; }
+    .held-card-actions button { padding: 6px 10px; font-size: 12px; }
+
+    /* Printable Receipt Overlay */
+    #receiptOverlay {
+      display: none; position: fixed; inset: 0; background: rgba(15,23,42,0.65);
+      z-index: 300; align-items: center; justify-content: center; padding: 16px;
+    }
+    .receipt-sheet {
+      background: #fff; color: #000; width: 340px; max-width: 100%;
+      padding: 18px; border-radius: 8px; font-family: 'Courier New', monospace; font-size: 13px;
+      box-shadow: 0 20px 40px rgba(0,0,0,0.35);
+    }
+    .receipt-center { text-align: center; }
+    .receipt-line { border-top: 1px dashed #000; margin: 10px 0; }
+    .receipt-row { display: flex; justify-content: space-between; gap: 8px; margin: 4px 0; }
+    .receipt-actions { display: flex; gap: 8px; margin-top: 14px; }
+
+    @media print {
+      body * { visibility: hidden !important; }
+      #receiptOverlay, #receiptOverlay * { visibility: visible !important; }
+      #receiptOverlay { position: static; background: none; padding: 0; display: block !important; }
+      .receipt-sheet { width: 80mm; box-shadow: none; border-radius: 0; padding: 0; }
+      .receipt-actions { display: none !important; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- PIN Login -->
+  <div id="loginScreen">
+    <div class="login-card">
+      <h2>Offline Grocery POS</h2>
+      <div class="muted">Local-Only Mode (IndexedDB)</div>
+      <input type="password" id="pinInput" placeholder="••••" autocomplete="off" />
+      <button class="btn-primary" style="width:100%" onclick="handleLogin()">Unlock POS</button>
+      <div id="loginError" class="status-msg err" style="margin-top:10px"></div>
+      <div class="muted" style="margin-top:8px">Default Admin PIN: <strong>1234</strong></div>
+    </div>
+  </div>
+
+  <!-- Printable Receipt Modal -->
+  <div id="receiptOverlay">
+    <div class="receipt-sheet">
+      <div class="receipt-center">
+        <strong>GROCERY POS RECEIPT</strong><br />
+        <span id="rcptId"></span><br />
+        <span id="rcptDate"></span>
+      </div>
+      <div class="receipt-line"></div>
+      <div class="receipt-row"><span>Cashier:</span><span id="rcptCashier"></span></div>
+      <div class="receipt-row"><span>Customer:</span><span id="rcptCustomer"></span></div>
+      <div class="receipt-row"><span>Payment:</span><span id="rcptPayment"></span></div>
+      <div class="receipt-row" id="rcptRefRow" style="display:none;"><span>Ref:</span><span id="rcptRef"></span></div>
+      <div class="receipt-line"></div>
+      <div id="rcptItems"></div>
+      <div class="receipt-line"></div>
+      <div class="receipt-row"><strong>TOTAL</strong><strong id="rcptTotal"></strong></div>
+      <div class="receipt-row"><span>Paid</span><span id="rcptPaid"></span></div>
+      <div class="receipt-row"><span>Debt Added</span><span id="rcptDebt"></span></div>
+      <div class="receipt-actions">
+        <button class="btn-primary" style="flex:1" onclick="window.print()">Print</button>
+        <button class="btn-secondary" style="flex:1" onclick="closeReceipt()">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Header -->
+  <header>
+    <div class="row">
+      <strong>🛒 Grocery POS</strong>
+      <span class="badge" id="offlineBadge">OFFLINE READY</span>
+      <span class="badge" id="cashierBadge">Cashier: —</span>
+    </div>
+    <div class="nav-tabs">
+      <button class="active" data-tab="posTab" onclick="switchTab('posTab', this)">POS</button>
+      <button data-tab="custTab" onclick="switchTab('custTab', this)">Customers & Debts</button>
+      <button data-tab="invTab" onclick="switchTab('invTab', this)">Inventory</button>
+      <button data-tab="salesTab" onclick="switchTab('salesTab', this)">Sales & Invoices</button>
+      <button data-tab="repTab" onclick="switchTab('repTab', this)">Reports</button>
+      <button data-tab="empTab" onclick="switchTab('empTab', this)">Employees</button>
+      <button data-tab="backupTab" onclick="switchTab('backupTab', this)">Backup & Export</button>
+      <button class="btn-success" id="headerSyncBtn" onclick="syncToGoogleSheets()">☁️ Sync</button>
+      <button class="btn-warn" onclick="lockPOS()">🔒 Lock</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- POS TAB -->
+    <section id="posTab" class="tab-panel active">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:8px;">
+          <div id="posStatus" class="status-msg"></div>
+          <button id="printLastBtn" class="btn-secondary" onclick="printLastInvoice()" disabled>🖨 Print Last Invoice</button>
+        </div>
+        <div class="row">
+          <input type="text" id="barcodeInput" class="grow" placeholder="Scan barcode or type code/name and press Enter..." />
+          <button id="holdBtn" class="btn-warn" onclick="holdCurrentSale()" disabled>⏸ Hold Sale (F8)</button>
+          <button class="btn-secondary" onclick="clearCart()">Clear Cart</button>
+        </div>
+      </div>
+
+      <!-- Held / Suspended Sales Panel -->
+      <div class="card" id="heldSalesCard" style="display:none;">
+        <div class="row" style="justify-content:space-between;">
+          <strong>⏸ Suspended / Held Sales (<span id="heldCount">0</span>)</strong>
+          <span class="muted">Click Resume when the customer returns</span>
+        </div>
+        <div id="heldList" class="held-grid"></div>
+      </div>
+
+      <div class="card">
+        <table>
+          <thead>
+            <tr>
+              <th>Barcode</th>
+              <th>Item</th>
+              <th>Price</th>
+              <th>Qty</th>
+              <th>Total</th>
+              <th>Remove</th>
+            </tr>
+          </thead>
+          <tbody id="cartBody"></tbody>
+        </table>
+
+        <div class="footer-bar">
+          <div>
+            <div class="grand-total">Total: <span id="cartTotal">0</span></div>
+            <div class="muted" id="paymentSummary">Payment: Cash</div>
+          </div>
+
+          <div class="checkout-controls">
+            <select id="paymentMethod" onchange="updatePaymentFields()">
+              <option value="Cash">Cash</option>
+              <option value="JAIB Wallet">JAIB Wallet</option>
+              <option value="Kuraimi">Kuraimi</option>
+              <option value="Other Wallet">Other Wallet</option>
+              <option value="Credit / Debt">Credit / Debt (Full)</option>
+              <option value="Partial">Partial (Pay + Debt)</option>
+            </select>
+
+            <input type="text" id="customWalletInput" placeholder="Wallet name (e.g. Jawali)" style="display:none;width:170px" oninput="updatePaymentFields()" />
+
+            <select id="posCustomerSelect" style="display:none;min-width:190px">
+              <option value="">Select customer...</option>
+            </select>
+
+            <input type="number" id="paidAmountInput" placeholder="Paid now" step="0.01" min="0" style="display:none;width:120px" oninput="updatePaymentFields()" />
+
+            <input type="text" id="paymentRefInput" placeholder="Ref / Tx ID (optional)" style="width:165px" />
+
+            <button id="checkoutBtn" class="btn-success" style="padding:14px 24px;font-size:16px" onclick="checkout()" disabled>
+              Complete Sale (F9)
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- CUSTOMERS & DEBTS TAB -->
+    <section id="custTab" class="tab-panel">
+      <div class="card">
+        <h3>Add / Update Customer</h3>
+        <div class="row">
+          <input type="text" id="custId" placeholder="ID (optional, e.g. C01)" style="width:130px" />
+          <input type="text" id="custName" placeholder="Customer Name" />
+          <input type="text" id="custPhone" placeholder="Phone (optional)" style="width:160px" />
+          <input type="text" id="custNote" placeholder="Note (optional)" />
+          <button class="btn-primary" onclick="saveCustomer()">Save Customer</button>
+        </div>
+        <div id="custStatus" class="status-msg" style="margin-top:8px"></div>
+      </div>
+
+      <div class="card">
+        <h3>Record Debt Payment</h3>
+        <div class="row">
+          <select id="debtCustomerSelect" style="min-width:210px">
+            <option value="">Select customer...</option>
+          </select>
+          <input type="number" id="debtPayAmount" placeholder="Payment amount" step="0.01" min="0.01" style="width:150px" />
+          <select id="debtPayMethod" onchange="toggleDebtWalletInput()">
+            <option value="Cash">Cash</option>
+            <option value="JAIB Wallet">JAIB Wallet</option>
+            <option value="Kuraimi">Kuraimi</option>
+            <option value="Other Wallet">Other Wallet</option>
+          </select>
+          <input type="text" id="debtPayWallet" placeholder="Wallet name" style="display:none;width:150px" />
+          <input type="text" id="debtPayRef" placeholder="Ref / Tx ID (optional)" style="width:165px" />
+          <button class="btn-success" onclick="recordDebtPayment()">Record Payment</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Customers & Live Debts</h3>
+        <table>
+          <thead>
+            <tr><th>ID</th><th>Name</th><th>Phone</th><th>Debt Balance</th><th>Note</th><th>Actions</th></tr>
+          </thead>
+          <tbody id="custBody"></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h3>Debt Payment History</h3>
+        <table>
+          <thead>
+            <tr><th>Date & Time</th><th>Customer</th><th>Amount</th><th>Method</th><th>Ref</th><th>Cashier</th></tr>
+          </thead>
+          <tbody id="debtPaymentsBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- INVENTORY TAB -->
+    <section id="invTab" class="tab-panel">
+      <div class="card">
+        <h3>Add / Update Product</h3>
+        <div class="row">
+          <input type="text" id="invBarcode" placeholder="Barcode" />
+          <input type="text" id="invName" placeholder="Item Name" />
+          <input type="number" id="invCost" placeholder="Cost" step="0.01" style="width:105px" />
+          <input type="number" id="invPrice" placeholder="Sell Price" step="0.01" style="width:110px" />
+          <input type="number" id="invStock" placeholder="Stock Qty" style="width:105px" />
+          <input type="date" id="invExpiry" title="Expiry Date" />
+          <button class="btn-primary" onclick="saveProduct()">Save Item</button>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <label class="btn-secondary" style="cursor:pointer">
+            Import CSV (barcode,name,cost,price,stock,expiry)
+            <input type="file" id="csvImportInput" accept=".csv" style="display:none" onchange="importInventoryCSV(event)" />
+          </label>
+          <span id="invStatus" class="status-msg"></span>
+        </div>
+      </div>
+
+      <div class="card">
+        <table>
+          <thead>
+            <tr><th>Barcode</th><th>Name</th><th>Cost</th><th>Price</th><th>Stock</th><th>Expiry</th><th>Action</th></tr>
+          </thead>
+          <tbody id="invBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- SALES & INVOICES TAB -->
+    <section id="salesTab" class="tab-panel">
+      <div class="card">
+        <h3>Invoices Summary (<span id="invCount">0</span>)</h3>
+        <table>
+          <thead>
+            <tr><th>Invoice ID</th><th>Date & Time</th><th>Customer</th><th>Payment</th><th>Paid</th><th>Debt Added</th><th>Grand Total</th><th>Ref</th><th>Cashier</th><th>Print</th></tr>
+          </thead>
+          <tbody id="invoicesBody"></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h3>Line-Item Sales Log</h3>
+        <table>
+          <thead>
+            <tr><th>Invoice ID</th><th>Date</th><th>Barcode</th><th>Item</th><th>Qty</th><th>Price</th><th>Total</th><th>Payment</th><th>Cashier</th></tr>
+          </thead>
+          <tbody id="salesBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- REPORTS TAB -->
+    <section id="repTab" class="tab-panel">
+      <div class="card">
+        <div class="row" style="justify-content:space-between;">
+          <h3>Sales & Profit Reports</h3>
+          <div class="row">
+            <label for="reportMonthFilter" class="muted">Month Filter:</label>
+            <select id="reportMonthFilter" onchange="renderReports()">
+              <option value="ALL">All Months</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="kpi-grid" style="margin-top:12px;">
+          <div class="kpi-box">
+            <div class="kpi-label">Today's Sales</div>
+            <div class="kpi-val" id="kpiTodaySales">0</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">Today's Profit</div>
+            <div class="kpi-val ok" id="kpiTodayProfit">0</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">This Month's Sales</div>
+            <div class="kpi-val" id="kpiMonthSales">0</div>
+          </div>
+          <div class="kpi-box">
+            <div class="kpi-label">This Month's Profit</div>
+            <div class="kpi-val ok" id="kpiMonthProfit">0</div>
+          </div>
+        </div>
+        <div class="muted">Debt payments collected (cashflow, not gross profit): <strong id="kpiDebtCollected">0</strong></div>
+      </div>
+
+      <div class="card">
+        <h3>Daily Report</h3>
+        <table>
+          <thead>
+            <tr><th>Date</th><th>Invoices</th><th>Units Sold</th><th>Sales Total</th><th>Est. Cost</th><th>Profit</th></tr>
+          </thead>
+          <tbody id="dailyReportBody"></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h3>Monthly Report</h3>
+        <table>
+          <thead>
+            <tr><th>Month</th><th>Invoices</th><th>Units Sold</th><th>Sales Total</th><th>Est. Cost</th><th>Profit</th></tr>
+          </thead>
+          <tbody id="monthlyReportBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- EMPLOYEES TAB -->
+    <section id="empTab" class="tab-panel">
+      <div class="card">
+        <h3>Add / Update Employee (Admin Only)</h3>
+        <div class="row">
+          <input type="text" id="empId" placeholder="ID (e.g. EMP02)" style="width:130px" />
+          <input type="text" id="empName" placeholder="Full Name" />
+          <input type="password" id="empPin" placeholder="New PIN" style="width:130px" />
+          <select id="empRole">
+            <option value="cashier">cashier</option>
+            <option value="admin">admin</option>
+          </select>
+          <button class="btn-primary" onclick="saveEmployee()">Save Employee</button>
+        </div>
+        <div id="empStatus" class="status-msg" style="margin-top:8px"></div>
+      </div>
+      <div class="card">
+        <table>
+          <thead><tr><th>ID</th><th>Name</th><th>Role</th><th>Status</th><th>Action</th></tr></thead>
+          <tbody id="empBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- BACKUP & EXPORT TAB -->
+    <section id="backupTab" class="tab-panel">
+    	<div class="card">
+        <h3>☁️ Google Sheets Sync</h3>
+        <p class="muted">Paste your Apps Script Web App URL (ends with <code>/exec</code>). Data will be saved in your browser so you only paste it once.</p>
+        <div class="row">
+          <input type="text" id="sheetsUrlInput" class="grow" placeholder="https://script.google.com/macros/s/.../exec" />
+          <button class="btn-secondary" onclick="saveSheetsUrl()">Save URL</button>
+          <button class="btn-success" id="syncBtn" onclick="syncToGoogleSheets()">☁️ Sync to Google Sheets</button>
+        </div>
+        <div id="syncStatus" class="status-msg" style="margin-top:8px"></div>
+      </div>
+      <div class="card">
+        <h3>Export & Backup Local Data</h3>
+        <p class="muted">Because data is stored locally in IndexedDB, export a JSON backup daily or copy it to your drive/PC.</p>
+        <div class="row">
+          <button class="btn-primary" onclick="exportJSONBackup()">Export Full JSON Backup</button>
+          <button class="btn-success" onclick="exportCSV('inventory')">Export Inventory CSV</button>
+          <button class="btn-success" onclick="exportCSV('customers')">Export Customers CSV</button>
+          <button class="btn-success" onclick="exportCSV('debtPayments')">Export Debt Payments CSV</button>
+          <button class="btn-success" onclick="exportCSV('sales')">Export Sales CSV</button>
+          <button class="btn-success" onclick="exportCSV('invoices')">Export Invoices CSV</button>
+          <label class="btn-warn" style="cursor:pointer">
+            Restore JSON Backup
+            <input type="file" accept=".json" style="display:none" onchange="restoreJSONBackup(event)" />
+          </label>
+        </div>
+        <div id="backupStatus" class="status-msg" style="margin-top:10px"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const DB_NAME = 'GroceryPOS_Offline_DB';
+    const DB_VERSION = 3;
+    let db;
+    let currentUser = null;
+    let inventoryCache = new Map();
+    let cart = [];
+    let lastInvoiceId = null;
+
+    // --- IndexedDB Setup ---
+    function openDB() {
+      return new Promise((resolve, reject) => {
+        const req = indexedDB.open(DB_NAME, DB_VERSION);
+        req.onupgradeneeded = (e) => {
+          const d = e.target.result;
+          if (!d.objectStoreNames.contains('inventory')) d.createObjectStore('inventory', { keyPath: 'barcode' });
+          if (!d.objectStoreNames.contains('employees')) d.createObjectStore('employees', { keyPath: 'id' });
+          if (!d.objectStoreNames.contains('sales')) d.createObjectStore('sales', { keyPath: 'rowId', autoIncrement: true });
+          if (!d.objectStoreNames.contains('invoices')) d.createObjectStore('invoices', { keyPath: 'invoiceId' });
+          if (!d.objectStoreNames.contains('heldSales')) d.createObjectStore('heldSales', { keyPath: 'holdId' });
+          if (!d.objectStoreNames.contains('customers')) d.createObjectStore('customers', { keyPath: 'id' });
+          if (!d.objectStoreNames.contains('debtPayments')) d.createObjectStore('debtPayments', { keyPath: 'paymentId' });
+        };
+        req.onsuccess = () => { db = req.result; resolve(db); };
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function getAll(storeName) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readonly');
+        const req = tx.objectStore(storeName).getAll();
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    function putItem(storeName, item) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        tx.objectStore(storeName).put(item);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    function deleteItem(storeName, key) {
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(storeName, 'readwrite');
+        tx.objectStore(storeName).delete(key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    // --- SHA-256 PIN Hashing ---
+    async function hashPin(pin) {
+      const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(pin).trim()));
+      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    async function seedDefaultsIfEmpty() {
+      const emps = await getAll('employees');
+      if (emps.length === 0) {
+        await putItem('employees', {
+          id: 'EMP01',
+          name: 'Admin',
+          pinHash: await hashPin('1234'),
+          role: 'admin',
+          status: 'active'
+        });
+      }
+      const inv = await getAll('inventory');
+      if (inv.length === 0) {
+        await putItem('inventory', { barcode: '1001', name: 'Fresh Milk 1L', cost: 400, price: 500, stock: 50, expiry: '' });
+        await putItem('inventory', { barcode: '1002', name: 'White Bread', cost: 150, price: 200, stock: 30, expiry: '' });
+      }
+    }
+
+    // --- Auth ---
+    async function handleLogin() {
+      const pin = document.getElementById('pinInput').value.trim();
+      const errEl = document.getElementById('loginError');
+      if (!pin) return;
+
+      const hash = await hashPin(pin);
+      const emps = await getAll('employees');
+      const match = emps.find(e => e.pinHash === hash && e.status === 'active');
+
+      if (!match) {
+        errEl.textContent = 'Invalid PIN or inactive account.';
+        document.getElementById('pinInput').value = '';
+        return;
+      }
+
+      currentUser = match;
+      errEl.textContent = '';
+      document.getElementById('pinInput').value = '';
+      document.getElementById('loginScreen').style.display = 'none';
+      document.getElementById('cashierBadge').textContent = `Cashier: ${match.name} (${match.role})`;
+      await refreshInventoryCache();
+      await populateCustomerDropdowns();
+      await renderHeldSales();
+      await syncLastInvoiceButton();
+      updatePaymentFields();
+      setTimeout(focusBarcodeInput, 50);
+    }
+
+    function lockPOS() {
+      cart = [];
+      renderCart();
+      currentUser = null;
+      document.getElementById('loginScreen').style.display = 'flex';
+      document.getElementById('pinInput').focus();
+    }
+
+    // --- Navigation ---
+    async function switchTab(tabId, btn) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+      document.querySelectorAll('.nav-tabs button').forEach(b => b.classList.remove('active'));
+      document.getElementById(tabId).classList.add('active');
+      if (btn) btn.classList.add('active');
+
+      if (tabId === 'invTab') await renderInventory();
+      if (tabId === 'custTab') { await populateCustomerDropdowns(); await renderCustomers(); await renderDebtPayments(); }
+      if (tabId === 'salesTab') await renderSales();
+      if (tabId === 'repTab') { await refreshInventoryCache(); await populateReportMonths(); await renderReports(); }
+      if (tabId === 'empTab') await renderEmployees();
+      if (tabId === 'posTab') {
+        await refreshInventoryCache();
+        await populateCustomerDropdowns();
+        await renderHeldSales();
+        await syncLastInvoiceButton();
+        updatePaymentFields();
+        setTimeout(focusBarcodeInput, 50);
+      }
+    }
+
+    // --- Global Barcode Scanner Capture ---
+    let scanBuffer = '';
+    let scanTimer = null;
+    const SCAN_MAX_GAP_MS = 80;
+
+    function isTypingInOtherField(el) {
+      if (!el) return false;
+      if (el.id === 'barcodeInput') return false;
+      const tag = el.tagName;
+      return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
+    }
+
+    function isPosActiveAndUnlocked() {
+      const loginVisible = document.getElementById('loginScreen').style.display !== 'none';
+      const receiptVisible = document.getElementById('receiptOverlay').style.display === 'flex';
+      const posActive = document.getElementById('posTab').classList.contains('active');
+      return Boolean(currentUser) && !loginVisible && !receiptVisible && posActive;
+    }
+
+    function focusBarcodeInput() {
+      if (!isPosActiveAndUnlocked()) return;
+      const input = document.getElementById('barcodeInput');
+      if (document.activeElement !== input) {
+        input.focus({ preventScroll: true });
+      }
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (!isPosActiveAndUnlocked()) return;
+
+      if (e.key === 'F8') {
+        e.preventDefault();
+        if (cart.length > 0) holdCurrentSale();
+        return;
+      }
+
+      if (e.key === 'F9') {
+        e.preventDefault();
+        if (cart.length > 0) checkout();
+        return;
+      }
+
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (isTypingInOtherField(document.activeElement)) return;
+
+      const input = document.getElementById('barcodeInput');
+      if (document.activeElement !== input) {
+        input.focus({ preventScroll: true });
+      }
+
+      if (e.key === 'Enter') {
+        const code = (input.value || scanBuffer).trim();
+        scanBuffer = '';
+        clearTimeout(scanTimer);
+        if (code) {
+          e.preventDefault();
+          input.value = '';
+          addToCart(code);
+        }
+        return;
+      }
+
+      if (e.key.length === 1) {
+        scanBuffer += e.key;
+        clearTimeout(scanTimer);
+        scanTimer = setTimeout(() => { scanBuffer = ''; }, SCAN_MAX_GAP_MS);
+      }
+    });
+
+    document.getElementById('posTab').addEventListener('click', (e) => {
+      if (!isTypingInOtherField(e.target)) {
+        setTimeout(focusBarcodeInput, 0);
+      }
+    });
+
+    // --- Payment UI Helpers ---
+    function getEffectivePaymentLabel() {
+      const method = document.getElementById('paymentMethod').value;
+      if (method === 'Other Wallet') {
+        const custom = document.getElementById('customWalletInput').value.trim();
+        return custom ? `Wallet (${custom})` : 'Other Wallet';
+      }
+      return method;
+    }
+
+    function updatePaymentFields() {
+      const method = document.getElementById('paymentMethod').value;
+      const walletInput = document.getElementById('customWalletInput');
+      const custSelect = document.getElementById('posCustomerSelect');
+      const paidInput = document.getElementById('paidAmountInput');
+      const summary = document.getElementById('paymentSummary');
+      const total = cart.reduce((sum, c) => sum + c.price * c.qty, 0);
+
+      walletInput.style.display = method === 'Other Wallet' ? 'inline-block' : 'none';
+      const needsCustomer = method === 'Credit / Debt' || method === 'Partial';
+      custSelect.style.display = needsCustomer ? 'inline-block' : 'none';
+      paidInput.style.display = method === 'Partial' ? 'inline-block' : 'none';
+
+      if (method === 'Credit / Debt') {
+        summary.textContent = `Payment: Credit / Debt (Full debt: ${total})`;
+      } else if (method === 'Partial') {
+        const paid = Math.max(0, Math.min(total, Number(paidInput.value || 0)));
+        const debt = Math.max(0, total - paid);
+        summary.textContent = `Payment: Partial (Paid: ${paid} • Debt: ${debt})`;
+      } else {
+        summary.textContent = `Payment: ${getEffectivePaymentLabel()}`;
+      }
+    }
+
+    // --- POS ---
+    async function refreshInventoryCache() {
+      const list = await getAll('inventory');
+      inventoryCache = new Map(list.map(i => [String(i.barcode), i]));
+    }
+
+    function addToCart(code) {
+      const status = document.getElementById('posStatus');
+      let prod = inventoryCache.get(code);
+      if (!prod) {
+        prod = Array.from(inventoryCache.values()).find(p => p.name.toLowerCase() === code.toLowerCase());
+      }
+      if (!prod) {
+        status.className = 'status-msg err';
+        status.textContent = `Item not found: ${code}`;
+        return;
+      }
+      const existing = cart.find(c => c.barcode === prod.barcode);
+      const nextQty = (existing ? existing.qty : 0) + 1;
+      if (nextQty > Number(prod.stock)) {
+        status.className = 'status-msg err';
+        status.textContent = `Insufficient stock for ${prod.name} (available: ${prod.stock})`;
+        return;
+      }
+      if (existing) existing.qty = nextQty;
+      else cart.push({
+        barcode: prod.barcode, name: prod.name,
+        cost: Number(prod.cost || 0), price: Number(prod.price),
+        qty: 1, maxStock: Number(prod.stock)
+      });
+      status.textContent = '';
+      renderCart();
+    }
+
+    function changeQty(idx, delta) {
+      const item = cart[idx];
+      const next = item.qty + delta;
+      if (next <= 0) cart.splice(idx, 1);
+      else if (next <= item.maxStock) item.qty = next;
+      renderCart();
+    }
+
+    function clearCart() { cart = []; renderCart(); }
+
+    function renderCart() {
+      const tbody = document.getElementById('cartBody');
+      tbody.innerHTML = '';
+      let total = 0;
+      cart.forEach((c, i) => {
+        const line = c.price * c.qty;
+        total += line;
+        tbody.innerHTML += `<tr>
+          <td>${c.barcode}</td><td>${c.name}</td><td>${c.price}</td>
+          <td>
+            <button class="qty-btn" onclick="changeQty(${i},-1)">-</button>
+            <strong style="margin:0 8px">${c.qty}</strong>
+            <button class="qty-btn" onclick="changeQty(${i},1)">+</button>
+          </td>
+          <td>${line}</td>
+          <td><button class="btn-danger" onclick="cart.splice(${i},1);renderCart()">X</button></td>
+        </tr>`;
+      });
+      document.getElementById('cartTotal').textContent = total;
+      document.getElementById('checkoutBtn').disabled = cart.length === 0;
+      document.getElementById('holdBtn').disabled = cart.length === 0;
+      updatePaymentFields();
+      focusBarcodeInput();
+    }
+
+    // --- Hold / Suspend Sale ---
+    async function holdCurrentSale() {
+      if (!currentUser || cart.length === 0) return;
+
+      const noteInput = prompt('Optional note to identify this customer (e.g. "Blue shirt", "Getting milk"):', '');
+      if (noteInput === null) {
+        focusBarcodeInput();
+        return;
+      }
+
+      const holdId = 'HOLD-' + Date.now().toString().slice(-6);
+      const total = cart.reduce((sum, c) => sum + c.price * c.qty, 0);
+      const itemsCount = cart.reduce((sum, c) => sum + c.qty, 0);
+
+      await putItem('heldSales', {
+        holdId,
+        note: noteInput.trim() || 'No note',
+        createdAt: new Date().toISOString(),
+        cashier: currentUser.name,
+        itemsCount,
+        total,
+        items: cart.map(item => ({ ...item }))
+      });
+
+      cart = [];
+      renderCart();
+      await renderHeldSales();
+
+      const status = document.getElementById('posStatus');
+      status.className = 'status-msg ok';
+      status.textContent = `⏸ Sale suspended (${holdId}). Ready for the next customer!`;
+      focusBarcodeInput();
+    }
+
+    async function renderHeldSales() {
+      const list = (await getAll('heldSales')).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+      const card = document.getElementById('heldSalesCard');
+      const container = document.getElementById('heldList');
+      document.getElementById('heldCount').textContent = list.length;
+
+      if (list.length === 0) {
+        card.style.display = 'none';
+        container.innerHTML = '';
+        return;
+      }
+
+      card.style.display = 'block';
+      container.innerHTML = list.map(h => `
+        <div class="held-card">
+          <div class="held-card-title">
+            <span>${h.holdId}</span>
+            <span>${h.total}</span>
+          </div>
+          <div class="held-card-meta"><strong>Note:</strong> ${h.note}</div>
+          <div class="held-card-meta">${h.itemsCount} item(s) • ${new Date(h.createdAt).toLocaleTimeString()} • ${h.cashier}</div>
+          <div class="held-card-actions">
+            <button class="btn-success" onclick="resumeHeldSale('${h.holdId}')">▶ Resume</button>
+            <button class="btn-danger" onclick="deleteHeldSale('${h.holdId}')">Delete</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function resumeHeldSale(holdId) {
+      const heldList = await getAll('heldSales');
+      const held = heldList.find(h => h.holdId === holdId);
+      if (!held) return;
+
+      if (cart.length > 0) {
+        const shouldSwap = confirm('Your current cart is not empty.\nClick OK to put the current cart on hold and resume this one, or Cancel to stay.');
+        if (!shouldSwap) {
+          focusBarcodeInput();
+          return;
+        }
+        const swapId = 'HOLD-' + Date.now().toString().slice(-6);
+        const total = cart.reduce((sum, c) => sum + c.price * c.qty, 0);
+        const itemsCount = cart.reduce((sum, c) => sum + c.qty, 0);
+        await putItem('heldSales', {
+          holdId: swapId,
+          note: 'Auto-held on switch',
+          createdAt: new Date().toISOString(),
+          cashier: currentUser ? currentUser.name : '',
+          itemsCount,
+          total,
+          items: cart.map(item => ({ ...item }))
+        });
+      }
+
+      await deleteItem('heldSales', holdId);
+      await refreshInventoryCache();
+
+      cart = held.items.map(item => {
+        const prod = inventoryCache.get(item.barcode);
+        return {
+          ...item,
+          cost: prod ? Number(prod.cost || 0) : Number(item.cost || 0),
+          maxStock: prod ? Number(prod.stock) : item.maxStock
+        };
+      });
+
+      renderCart();
+      await renderHeldSales();
+
+      const status = document.getElementById('posStatus');
+      status.className = 'status-msg ok';
+      status.textContent = `▶ Resumed ${holdId} (${held.note})`;
+      focusBarcodeInput();
+    }
+
+    async function deleteHeldSale(holdId) {
+      if (!confirm(`Delete suspended sale ${holdId}?`)) return;
+      await deleteItem('heldSales', holdId);
+      await renderHeldSales();
+      focusBarcodeInput();
+    }
+
+    async function checkout() {
+      if (!currentUser || cart.length === 0) return;
+      const status = document.getElementById('posStatus');
+      const method = document.getElementById('paymentMethod').value;
+      const paymentLabel = getEffectivePaymentLabel();
+      const ref = document.getElementById('paymentRefInput').value.trim();
+      const grandTotal = cart.reduce((sum, c) => sum + c.price * c.qty, 0);
+
+      let customerId = '';
+      let customerName = 'Walk-in';
+      let paidAmount = grandTotal;
+      let debtAdded = 0;
+
+      if (method === 'Credit / Debt' || method === 'Partial') {
+        customerId = document.getElementById('posCustomerSelect').value;
+        if (!customerId) {
+          status.className = 'status-msg err';
+          status.textContent = 'Please select a customer for Credit / Partial sales.';
+          return;
+        }
+        const customers = await getAll('customers');
+        const cust = customers.find(c => c.id === customerId);
+        if (!cust) {
+          status.className = 'status-msg err';
+          status.textContent = 'Selected customer not found.';
+          return;
+        }
+        customerName = cust.name;
+
+        if (method === 'Credit / Debt') {
+          paidAmount = 0;
+          debtAdded = grandTotal;
+        } else {
+          paidAmount = Number(document.getElementById('paidAmountInput').value || 0);
+          if (paidAmount < 0 || paidAmount > grandTotal) {
+            status.className = 'status-msg err';
+            status.textContent = 'Paid amount must be between 0 and the grand total.';
+            return;
+          }
+          debtAdded = grandTotal - paidAmount;
+        }
+
+        cust.debt = Number(cust.debt || 0) + debtAdded;
+        await putItem('customers', cust);
+      }
+
+      const invoiceId = 'INV-' + Date.now().toString().slice(-6) + '-' + Math.floor(10 + Math.random() * 89);
+      const now = new Date().toISOString();
+      const cashier = `${currentUser.name} (${currentUser.id})`;
+      let count = 0;
+
+      for (const item of cart) {
+        const lineTotal = item.price * item.qty;
+        const unitCost = Number(item.cost ?? inventoryCache.get(item.barcode)?.cost ?? 0);
+        count += item.qty;
+        await putItem('sales', {
+          invoiceId, date: now, barcode: item.barcode, name: item.name,
+          qty: item.qty, cost: unitCost, price: item.price, total: lineTotal,
+          paymentMethod: paymentLabel, ref, cashier
+        });
+        const prod = inventoryCache.get(item.barcode);
+        if (prod) {
+          prod.stock = Math.max(0, Number(prod.stock) - item.qty);
+          await putItem('inventory', prod);
+        }
+      }
+
+      await putItem('invoices', {
+        invoiceId, date: now, customerId, customerName,
+        paymentMethod: paymentLabel, paidAmount, debtAdded,
+        itemsCount: count, grandTotal, ref, cashier
+      });
+
+      lastInvoiceId = invoiceId;
+      document.getElementById('printLastBtn').disabled = false;
+
+      cart = [];
+      document.getElementById('paymentRefInput').value = '';
+      document.getElementById('paidAmountInput').value = '';
+      renderCart();
+      await populateCustomerDropdowns();
+
+      status.className = 'status-msg ok';
+      status.textContent = `Saved ${invoiceId} (${paymentLabel}, Total: ${grandTotal}${debtAdded > 0 ? `, Debt: ${debtAdded}` : ''})`;
+    }
+
+    // --- Printing ---
+    async function syncLastInvoiceButton() {
+      const invoices = await getAll('invoices');
+      if (invoices.length > 0) {
+        invoices.sort((a, b) => b.date.localeCompare(a.date));
+        lastInvoiceId = invoices[0].invoiceId;
+        document.getElementById('printLastBtn').disabled = false;
+      } else {
+        document.getElementById('printLastBtn').disabled = true;
+      }
+    }
+
+    async function printLastInvoice() {
+      if (!lastInvoiceId) return;
+      await printInvoiceById(lastInvoiceId);
+    }
+
+    async function printInvoiceById(invoiceId) {
+      const invoices = await getAll('invoices');
+      const sales = await getAll('sales');
+      const inv = invoices.find(i => i.invoiceId === invoiceId);
+      if (!inv) return;
+
+      const items = sales.filter(s => s.invoiceId === invoiceId);
+      document.getElementById('rcptId').textContent = inv.invoiceId;
+      document.getElementById('rcptDate').textContent = new Date(inv.date).toLocaleString();
+      document.getElementById('rcptCashier').textContent = inv.cashier || '—';
+      document.getElementById('rcptCustomer').textContent = inv.customerName || 'Walk-in';
+      document.getElementById('rcptPayment').textContent = inv.paymentMethod || 'Cash';
+
+      const refRow = document.getElementById('rcptRefRow');
+      if (inv.ref) {
+        refRow.style.display = 'flex';
+        document.getElementById('rcptRef').textContent = inv.ref;
+      } else {
+        refRow.style.display = 'none';
+      }
+
+      document.getElementById('rcptItems').innerHTML = items.map(it =>
+        `<div class="receipt-row"><span>${it.name} x${it.qty}</span><span>${it.total}</span></div>`
+      ).join('');
+
+      document.getElementById('rcptTotal').textContent = inv.grandTotal;
+      document.getElementById('rcptPaid').textContent = inv.paidAmount ?? inv.grandTotal;
+      document.getElementById('rcptDebt').textContent = inv.debtAdded || 0;
+
+      document.getElementById('receiptOverlay').style.display = 'flex';
+    }
+
+    function closeReceipt() {
+      document.getElementById('receiptOverlay').style.display = 'none';
+      focusBarcodeInput();
+    }
+
+    // --- Customers & Debts ---
+    async function populateCustomerDropdowns() {
+      const customers = (await getAll('customers')).sort((a, b) => a.name.localeCompare(b.name));
+      const posSel = document.getElementById('posCustomerSelect');
+      const debtSel = document.getElementById('debtCustomerSelect');
+      const prevPos = posSel.value;
+      const prevDebt = debtSel.value;
+
+      const options = `<option value="">Select customer...</option>` + customers.map(c =>
+        `<option value="${c.id}">${c.name} (${c.id}) — Debt: ${Number(c.debt || 0)}</option>`
+      ).join('');
+
+      posSel.innerHTML = options;
+      debtSel.innerHTML = options;
+      if (prevPos) posSel.value = prevPos;
+      if (prevDebt) debtSel.value = prevDebt;
+    }
+
+    async function saveCustomer() {
+      const statusEl = document.getElementById('custStatus');
+      const name = document.getElementById('custName').value.trim();
+      if (!name) return;
+
+      let id = document.getElementById('custId').value.trim();
+      const phone = document.getElementById('custPhone').value.trim();
+      const note = document.getElementById('custNote').value.trim();
+
+      const existingList = await getAll('customers');
+      if (!id) id = 'CUST-' + Date.now().toString().slice(-5);
+      const existing = existingList.find(c => c.id === id);
+
+      await putItem('customers', {
+        id, name, phone, note,
+        debt: existing ? Number(existing.debt || 0) : 0
+      });
+
+      document.getElementById('custId').value = '';
+      document.getElementById('custName').value = '';
+      document.getElementById('custPhone').value = '';
+      document.getElementById('custNote').value = '';
+
+      statusEl.className = 'status-msg ok';
+      statusEl.textContent = `Saved customer ${name} (${id})`;
+      await populateCustomerDropdowns();
+      await renderCustomers();
+    }
+
+    function toggleDebtWalletInput() {
+      const m = document.getElementById('debtPayMethod').value;
+      document.getElementById('debtPayWallet').style.display = m === 'Other Wallet' ? 'inline-block' : 'none';
+    }
+
+    async function recordDebtPayment() {
+      const statusEl = document.getElementById('custStatus');
+      const custId = document.getElementById('debtCustomerSelect').value;
+      const amount = Number(document.getElementById('debtPayAmount').value || 0);
+      const rawMethod = document.getElementById('debtPayMethod').value;
+      const walletName = document.getElementById('debtPayWallet').value.trim();
+      const method = rawMethod === 'Other Wallet' ? (walletName ? `Wallet (${walletName})` : 'Other Wallet') : rawMethod;
+      const ref = document.getElementById('debtPayRef').value.trim();
+
+      if (!custId || amount <= 0) {
+        statusEl.className = 'status-msg err';
+        statusEl.textContent = 'Select a customer and enter a valid payment amount.';
+        return;
+      }
+
+      const customers = await getAll('customers');
+      const cust = customers.find(c => c.id === custId);
+      if (!cust) return;
+
+      cust.debt = Math.max(0, Number(cust.debt || 0) - amount);
+      await putItem('customers', cust);
+
+      await putItem('debtPayments', {
+        paymentId: 'PAY-' + Date.now().toString().slice(-6),
+        date: new Date().toISOString(),
+        customerId: cust.id, customerName: cust.name,
+        amount, method, ref,
+        cashier: currentUser ? `${currentUser.name} (${currentUser.id})` : ''
+      });
+
+      document.getElementById('debtPayAmount').value = '';
+      document.getElementById('debtPayRef').value = '';
+      document.getElementById('debtPayWallet').value = '';
+
+      statusEl.className = 'status-msg ok';
+      statusEl.textContent = `Recorded ${amount} (${method}) for ${cust.name}. Remaining debt: ${cust.debt}`;
+      await populateCustomerDropdowns();
+      await renderCustomers();
+      await renderDebtPayments();
+    }
+
+    async function renderCustomers() {
+      const customers = (await getAll('customers')).sort((a, b) => Number(b.debt || 0) - Number(a.debt || 0));
+      document.getElementById('custBody').innerHTML = customers.map(c => {
+        const debt = Number(c.debt || 0);
+        const pill = debt > 0 ? `<span class="debt-pill">${debt}</span>` : `<span class="clear-pill">0</span>`;
+        return `<tr>
+          <td>${c.id}</td><td>${c.name}</td><td>${c.phone || '—'}</td><td>${pill}</td><td>${c.note || '—'}</td>
+          <td><button class="btn-secondary" onclick="selectCustomerForPayment('${c.id}')">Pay Debt</button></td>
+        </tr>`;
+      }).join('');
+    }
+
+    function selectCustomerForPayment(id) {
+      document.getElementById('debtCustomerSelect').value = id;
+      document.getElementById('debtPayAmount').focus();
+    }
+
+    async function renderDebtPayments() {
+      const payments = (await getAll('debtPayments')).sort((a, b) => b.date.localeCompare(a.date));
+      document.getElementById('debtPaymentsBody').innerHTML = payments.map(p => `<tr>
+        <td>${new Date(p.date).toLocaleString()}</td>
+        <td>${p.customerName} (${p.customerId})</td>
+        <td>${p.amount}</td><td>${p.method}</td><td>${p.ref || '—'}</td><td>${p.cashier}</td>
+      </tr>`).join('');
+    }
+
+    // --- Inventory ---
+    async function saveProduct() {
+      const barcode = document.getElementById('invBarcode').value.trim();
+      const name = document.getElementById('invName').value.trim();
+      const cost = Number(document.getElementById('invCost').value || 0);
+      const price = Number(document.getElementById('invPrice').value || 0);
+      const stock = Number(document.getElementById('invStock').value || 0);
+      const expiry = document.getElementById('invExpiry').value || '';
+      if (!barcode || !name) return;
+
+      await putItem('inventory', { barcode, name, cost, price, stock, expiry });
+      await refreshInventoryCache();
+      document.getElementById('invStatus').className = 'status-msg ok';
+      document.getElementById('invStatus').textContent = `Saved ${name}`;
+      await renderInventory();
+    }
+
+    function formatExpiryBadge(expiry) {
+      if (!expiry) return '<span class="muted">—</span>';
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const exp = new Date(expiry + 'T00:00:00');
+      const diffDays = Math.round((exp - today) / (1000 * 60 * 60 * 24));
+      if (diffDays < 0) return `<span class="debt-pill">${expiry} (Expired)</span>`;
+      if (diffDays <= 7) return `<span class="warn-pill">${expiry} (${diffDays}d)</span>`;
+      return `<span class="clear-pill">${expiry}</span>`;
+    }
+
+    async function renderInventory() {
+      const items = await getAll('inventory');
+      const tbody = document.getElementById('invBody');
+      tbody.innerHTML = items.map(p => `<tr>
+        <td>${p.barcode}</td><td>${p.name}</td><td>${p.cost}</td><td>${p.price}</td><td>${p.stock}</td>
+        <td>${formatExpiryBadge(p.expiry)}</td>
+        <td><button class="btn-danger" onclick="deleteInv('${p.barcode}')">Delete</button></td>
+      </tr>`).join('');
+    }
+
+    async function deleteInv(barcode) {
+      await deleteItem('inventory', barcode);
+      await refreshInventoryCache();
+      await renderInventory();
+    }
+
+    async function importInventoryCSV(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const text = await file.text();
+      const lines = text.split(/\r?\n/).filter(l => l.trim());
+      let imported = 0;
+      for (let i = 0; i < lines.length; i++) {
+        const cols = lines[i].split(',').map(c => c.trim());
+        if (i === 0 && cols[0].toLowerCase() === 'barcode') continue;
+        if (cols.length >= 2) {
+          await putItem('inventory', {
+            barcode: cols[0], name: cols[1],
+            cost: Number(cols[2] || 0), price: Number(cols[3] || 0),
+            stock: Number(cols[4] || 0), expiry: cols[5] || ''
+          });
+          imported++;
+        }
+      }
+      await refreshInventoryCache();
+      document.getElementById('invStatus').className = 'status-msg ok';
+      document.getElementById('invStatus').textContent = `Imported ${imported} items.`;
+      await renderInventory();
+    }
+
+    // --- Sales ---
+    async function renderSales() {
+      const invoices = (await getAll('invoices')).sort((a, b) => b.date.localeCompare(a.date));
+      const sales = (await getAll('sales')).reverse();
+      document.getElementById('invCount').textContent = invoices.length;
+      document.getElementById('invoicesBody').innerHTML = invoices.map(inv => `<tr>
+        <td>${inv.invoiceId}</td><td>${new Date(inv.date).toLocaleString()}</td>
+        <td>${inv.customerName || 'Walk-in'}</td><td>${inv.paymentMethod || 'Cash'}</td>
+        <td>${inv.paidAmount ?? inv.grandTotal}</td><td>${inv.debtAdded || 0}</td>
+        <td>${inv.grandTotal}</td><td>${inv.ref || '—'}</td><td>${inv.cashier}</td>
+        <td><button class="btn-secondary" onclick="printInvoiceById('${inv.invoiceId}')">🖨 Print</button></td>
+      </tr>`).join('');
+      document.getElementById('salesBody').innerHTML = sales.map(s => `<tr>
+        <td>${s.invoiceId}</td><td>${new Date(s.date).toLocaleString()}</td>
+        <td>${s.barcode}</td><td>${s.name}</td><td>${s.qty}</td><td>${s.price}</td><td>${s.total}</td>
+        <td>${s.paymentMethod || 'Cash'}</td><td>${s.cashier}</td>
+      </tr>`).join('');
+    }
+
+    // --- Reports (Daily & Monthly Sales & Profits) ---
+    function toLocalDateKey(iso) {
+      const d = new Date(iso);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}`;
+    }
+
+    function toLocalMonthKey(iso) {
+      return toLocalDateKey(iso).slice(0, 7);
+    }
+
+    async function populateReportMonths() {
+      const invoices = await getAll('invoices');
+      const months = Array.from(new Set(invoices.map(i => toLocalMonthKey(i.date)))).sort().reverse();
+      const sel = document.getElementById('reportMonthFilter');
+      const prev = sel.value;
+      sel.innerHTML = `<option value="ALL">All Months</option>` + months.map(m => `<option value="${m}">${m}</option>`).join('');
+      if (months.includes(prev)) sel.value = prev;
+    }
+
+    async function renderReports() {
+      const invoices = await getAll('invoices');
+      const sales = await getAll('sales');
+      const payments = await getAll('debtPayments');
+
+      const todayKey = toLocalDateKey(new Date().toISOString());
+      const monthKey = toLocalMonthKey(new Date().toISOString());
+      const filterMonth = document.getElementById('reportMonthFilter').value;
+
+      // Map invoiceId -> dateKey
+      const invDateMap = new Map(invoices.map(inv => [inv.invoiceId, inv.date]));
+      const invCountByDay = new Map();
+      const invCountByMonth = new Map();
+
+      let todaySales = 0, todayCost = 0, monthSales = 0, monthCost = 0;
+
+      for (const inv of invoices) {
+        const dKey = toLocalDateKey(inv.date);
+        const mKey = toLocalMonthKey(inv.date);
+        invCountByDay.set(dKey, (invCountByDay.get(dKey) || 0) + 1);
+        invCountByMonth.set(mKey, (invCountByMonth.get(mKey) || 0) + 1);
+      }
+
+      const dailyMap = new Map();
+      const monthlyMap = new Map();
+
+      for (const s of sales) {
+        const iso = s.date || invDateMap.get(s.invoiceId) || new Date().toISOString();
+        const dKey = toLocalDateKey(iso);
+        const mKey = toLocalMonthKey(iso);
+
+        const qty = Number(s.qty || 0);
+        const total = Number(s.total || 0);
+        const unitCost = Number(s.cost ?? inventoryCache.get(s.barcode)?.cost ?? 0);
+        const cost = qty * unitCost;
+
+        if (dKey === todayKey) { todaySales += total; todayCost += cost; }
+        if (mKey === monthKey) { monthSales += total; monthCost += cost; }
+
+        if (filterMonth !== 'ALL' && mKey !== filterMonth) continue;
+
+        if (!dailyMap.has(dKey)) dailyMap.set(dKey, { units: 0, sales: 0, cost: 0 });
+        const dRec = dailyMap.get(dKey);
+        dRec.units += qty; dRec.sales += total; dRec.cost += cost;
+
+        if (!monthlyMap.has(mKey)) monthlyMap.set(mKey, { units: 0, sales: 0, cost: 0 });
+        const mRec = monthlyMap.get(mKey);
+        mRec.units += qty; mRec.sales += total; mRec.cost += cost;
+      }
+
+      const debtCollected = payments
+        .filter(p => filterMonth === 'ALL' || toLocalMonthKey(p.date) === filterMonth)
+        .reduce((sum, p) => sum + Number(p.amount || 0), 0);
+
+      document.getElementById('kpiTodaySales').textContent = todaySales.toFixed(2);
+      document.getElementById('kpiTodayProfit').textContent = (todaySales - todayCost).toFixed(2);
+      document.getElementById('kpiMonthSales').textContent = monthSales.toFixed(2);
+      document.getElementById('kpiMonthProfit').textContent = (monthSales - monthCost).toFixed(2);
+      document.getElementById('kpiDebtCollected').textContent = debtCollected.toFixed(2);
+
+      const dailyRows = Array.from(dailyMap.entries()).sort((a, b) => b[0].localeCompare(a[0]));
+      document.getElementById('dailyReportBody').innerHTML = dailyRows.length
+        ? dailyRows.map(([day, r]) => `<tr>
+            <td>${day}</td><td>${invCountByDay.get(day) || 0}</td><td>${r.units}</td>
+            <td>${r.sales.toFixed(2)}</td><td>${r.cost.toFixed(2)}</td>
+            <td class="${r.sales - r.cost >= 0 ? 'ok' : 'err'}" style="font-weight:700">${(r.sales - r.cost).toFixed(2)}</td>
+          </tr>`).join('')
+        : `<tr><td colspan="6" class="muted">No sales data for this selection.</td></tr>`;
+
+      const monthlyRows = Array.from(monthlyMap.entries()).sort((a, b) => b[0].localeCompare(a[0]));
+      document.getElementById('monthlyReportBody').innerHTML = monthlyRows.length
+        ? monthlyRows.map(([month, r]) => `<tr>
+            <td>${month}</td><td>${invCountByMonth.get(month) || 0}</td><td>${r.units}</td>
+            <td>${r.sales.toFixed(2)}</td><td>${r.cost.toFixed(2)}</td>
+            <td class="${r.sales - r.cost >= 0 ? 'ok' : 'err'}" style="font-weight:700">${(r.sales - r.cost).toFixed(2)}</td>
+          </tr>`).join('')
+        : `<tr><td colspan="6" class="muted">No sales data for this selection.</td></tr>`;
+    }
+
+    // --- Employees ---
+    async function saveEmployee() {
+      const statusEl = document.getElementById('empStatus');
+      if (!currentUser || currentUser.role !== 'admin') {
+        statusEl.className = 'status-msg err';
+        statusEl.textContent = 'Admin role required to manage employees.';
+        return;
+      }
+      const id = document.getElementById('empId').value.trim();
+      const name = document.getElementById('empName').value.trim();
+      const pin = document.getElementById('empPin').value.trim();
+      const role = document.getElementById('empRole').value;
+      if (!id || !name || !pin) return;
+      await putItem('employees', { id, name, pinHash: await hashPin(pin), role, status: 'active' });
+      document.getElementById('empPin').value = '';
+      statusEl.className = 'status-msg ok';
+      statusEl.textContent = `Saved ${name} (${id})`;
+      await renderEmployees();
+    }
+
+    async function renderEmployees() {
+      const emps = await getAll('employees');
+      document.getElementById('empBody').innerHTML = emps.map(e => `<tr>
+        <td>${e.id}</td><td>${e.name}</td><td>${e.role}</td><td>${e.status}</td>
+        <td><button class="btn-secondary" onclick="toggleEmp('${e.id}')">Toggle Active</button></td>
+      </tr>`).join('');
+    }
+
+    async function toggleEmp(id) {
+      if (!currentUser || currentUser.role !== 'admin') return;
+      const emps = await getAll('employees');
+      const emp = emps.find(x => x.id === id);
+      if (!emp) return;
+      emp.status = emp.status === 'active' ? 'inactive' : 'active';
+      await putItem('employees', emp);
+      await renderEmployees();
+    }
+
+    // --- Backup & Export ---
+    function downloadFile(filename, content, mime) {
+      const blob = new Blob([content], { type: mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    async function exportJSONBackup() {
+      const payload = {
+        exportedAt: new Date().toISOString(),
+        inventory: await getAll('inventory'),
+        employees: await getAll('employees'),
+        customers: await getAll('customers'),
+        debtPayments: await getAll('debtPayments'),
+        sales: await getAll('sales'),
+        invoices: await getAll('invoices'),
+        heldSales: await getAll('heldSales')
+      };
+      downloadFile(`grocery-pos-backup-${Date.now()}.json`, JSON.stringify(payload, null, 2), 'application/json');
+      document.getElementById('backupStatus').className = 'status-msg ok';
+      document.getElementById('backupStatus').textContent = 'JSON backup exported.';
+    }
+
+    async function exportCSV(store) {
+      const rows = await getAll(store);
+      if (!rows.length) return;
+      const headers = Object.keys(rows[0]);
+      const csv = [
+        headers.join(','),
+        ...rows.map(r => headers.map(h => `"${String(r[h] ?? '').replace(/"/g, '""')}"`).join(','))
+      ].join('\n');
+      downloadFile(`${store}-${Date.now()}.csv`, csv, 'text/csv;charset=utf-8;');
+    }
+
+    async function restoreJSONBackup(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const data = JSON.parse(await file.text());
+      for (const store of ['inventory', 'employees', 'customers', 'debtPayments', 'sales', 'invoices', 'heldSales']) {
+        if (!Array.isArray(data[store])) continue;
+        for (const item of data[store]) await putItem(store, item);
+      }
+      await refreshInventoryCache();
+      await populateCustomerDropdowns();
+      await renderHeldSales();
+      await syncLastInvoiceButton();
+      document.getElementById('backupStatus').className = 'status-msg ok';
+      document.getElementById('backupStatus').textContent = 'Backup restored into IndexedDB.';
+    }
+
+    document.getElementById('pinInput').addEventListener('keypress', (e) => {
+      if (e.key === 'Enter') handleLogin();
+    });
+
+    (async () => {
+      await openDB();
+      await seedDefaultsIfEmpty();
+      await syncLastInvoiceButton();
+      document.getElementById('pinInput').focus();
+    })();
+    // --- Google Sheets Sync ---
+    function loadSheetsUrl() {
+      const saved = localStorage.getItem('POS_SHEETS_URL') || '';
+      const input = document.getElementById('sheetsUrlInput');
+      if (input) input.value = saved;
+    }
+
+    function saveSheetsUrl() {
+      const url = document.getElementById('sheetsUrlInput').value.trim();
+      localStorage.setItem('POS_SHEETS_URL', url);
+      const status = document.getElementById('syncStatus');
+      status.className = 'status-msg ok';
+      status.textContent = 'Google Sheets URL saved locally.';
+    }
+
+    async function syncToGoogleSheets() {
+      const url = (document.getElementById('sheetsUrlInput')?.value || localStorage.getItem('POS_SHEETS_URL') || '').trim();
+      const status = document.getElementById('syncStatus');
+      const headerBtn = document.getElementById('headerSyncBtn');
+      const syncBtn = document.getElementById('syncBtn');
+
+      if (!url) {
+        alert('Please paste your Google Apps Script Web App URL in the Backup & Export tab first.');
+        return;
+      }
+
+      if (!navigator.onLine) {
+        if (status) {
+          status.className = 'status-msg err';
+          status.textContent = 'No internet connection. Your data is safe locally — try syncing when online.';
+        } else {
+          alert('No internet connection. Try again when online.');
+        }
+        return;
+      }
+
+      if (headerBtn) { headerBtn.disabled = true; headerBtn.textContent = '⏳ Syncing...'; }
+      if (syncBtn) { syncBtn.disabled = true; syncBtn.textContent = '⏳ Syncing...'; }
+      if (status) { status.className = 'status-msg'; status.textContent = 'Uploading data to Google Sheets...'; }
+
+      try {
+        const payload = {
+          exportedAt: new Date().toISOString(),
+          inventory: await getAll('inventory'),
+          customers: await getAll('customers'),
+          debtPayments: await getAll('debtPayments'),
+          invoices: await getAll('invoices'),
+          sales: await getAll('sales')
+        };
+
+        // Use text/plain to avoid CORS preflight failures in Apps Script Web Apps
+        await fetch(url, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+
+        const nowStr = new Date().toLocaleTimeString();
+        if (status) {
+          status.className = 'status-msg ok';
+          status.textContent = `✅ Sync request sent at ${nowStr}. Check your Google Sheet tabs!`;
+        }
+      } catch (err) {
+        if (status) {
+          status.className = 'status-msg err';
+          status.textContent = 'Sync failed: ' + err.message;
+        }
+      } finally {
+        if (headerBtn) { headerBtn.disabled = false; headerBtn.textContent = '☁️ Sync'; }
+        if (syncBtn) { syncBtn.disabled = false; syncBtn.textContent = '☁️ Sync to Google Sheets'; }
+      }
+    }
+
+    // Load saved URL on startup
+    loadSheetsUrl();
+  </script>
+</body>
+</html>
